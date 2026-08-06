@@ -1,52 +1,121 @@
-#ifndef CHESS_H
-#define CHESS_H
+#ifndef CHESS_V2_H
+#define CHESS_V2_H
 
 #include <iostream>
+#include <vector>
+#include <memory>
 #include <string>
 #include <cmath>
+#include <optional>
 
-enum PieceType { KING, QUEEN, BISHOP, KNIGHT, ROOK, PAWN, EMPTY };
-enum Color { WHITE, BLACK, NONE };
+enum class Color { WHITE, BLACK, NONE };
 
-class Square {
-private:
-    PieceType piece;
+struct Position {
+    int row;
+    int col;
+
+    bool isValid() const {
+        return row >= 0 && row < 8 && col >= 0 && col < 8;
+    }
+
+    bool operator==(const Position& other) const {
+        return row == other.row && col == other.col;
+    }
+};
+
+class Board;
+
+class Piece {
+protected:
     Color color;
-    int x, y;
 
 public:
-    Square();
-    void setSpace(Square* space);
-    void setEmpty();
-    void setPieceAndColor(PieceType p, Color c);
-    PieceType getPiece() const;
-    Color getColor() const;
-    void setX(int ex) { x = ex; }
-    void setY(int why) { y = why; }
-    int getX() const { return x; }
-    int getY() const { return y; }
+    Piece(Color c) : color(c) {}
+    virtual ~Piece() = default;
+
+    Color getColor() const { return color; }
+    virtual std::string getSymbol() const = 0;
+    virtual bool isValidMove(Position src, Position dest, const Board& board) const = 0;
 };
 
 class Board {
 private:
-    Square square[8][8];
-    Color turn;
+    std::unique_ptr<Piece> grid[8][8];
+    std::optional<Position> enPassantTarget; // square where en-passant capture lands
+    std::optional<Position> enPassantCapturedPawnPos; // location of pawn to remove on en-passant
 
-    bool moveKing(Square* src, Square* dest);
-    bool moveQueen(Square* src, Square* dest);
-    bool moveBishop(Square* src, Square* dest);
-    bool moveKnight(Square* src, Square* dest);
-    bool moveRook(Square* src, Square* dest);
-    bool movePawn(Square* src, Square* dest);
-    bool makeMove(int x1, int y1, int x2, int y2);
+    // Castling rights tracking
+    bool whiteKingMoved = false;
+    bool blackKingMoved = false;
+    bool whiteRookAMoved = false; // a1
+    bool whiteRookHMoved = false; // h1
+    bool blackRookAMoved = false; // a8
+    bool blackRookHMoved = false; // h8
 
 public:
     Board();
-    Square* getSquare(int x, int y);
-    void printBoard() const;
-    void setBoard();
-    bool doMove();
-    bool playGame();
+    void reset();
+    Piece* getPiece(Position pos) const;
+    void setPiece(Position pos, std::unique_ptr<Piece> piece);
+    bool movePiece(Position src, Position dest);
+    Position findKing(Color color) const;
+    bool isSquareUnderAttack(Position pos, Color attackerColor) const;
+    bool isInCheck(Color color) const;
+    void display() const;
+};
+
+class Pawn : public Piece {
+public:
+    Pawn(Color c) : Piece(c) {}
+    std::string getSymbol() const override { return color == Color::WHITE ? "♙" : "♟"; }
+    bool isValidMove(Position src, Position dest, const Board& board) const override;
+};
+
+class Knight : public Piece {
+public:
+    Knight(Color c) : Piece(c) {}
+    std::string getSymbol() const override { return color == Color::WHITE ? "♘" : "♞"; }
+    bool isValidMove(Position src, Position dest, const Board& board) const override;
+};
+
+class Bishop : public Piece {
+public:
+    Bishop(Color c) : Piece(c) {}
+    std::string getSymbol() const override { return color == Color::WHITE ? "♗" : "♝"; }
+    bool isValidMove(Position src, Position dest, const Board& board) const override;
+};
+
+class Rook : public Piece {
+public:
+    Rook(Color c) : Piece(c) {}
+    std::string getSymbol() const override { return color == Color::WHITE ? "♖" : "♜"; }
+    bool isValidMove(Position src, Position dest, const Board& board) const override;
+};
+
+class Queen : public Piece {
+public:
+    Queen(Color c) : Piece(c) {}
+    std::string getSymbol() const override { return color == Color::WHITE ? "♕" : "♛"; }
+    bool isValidMove(Position src, Position dest, const Board& board) const override;
+};
+
+class King : public Piece {
+public:
+    King(Color c) : Piece(c) {}
+    std::string getSymbol() const override { return color == Color::WHITE ? "♔" : "♚"; }
+    bool isValidMove(Position src, Position dest, const Board& board) const override;
+};
+
+class GameController {
+private:
+    Board board;
+    Color turn;
+
+    std::optional<Position> parseNotation(const std::string& str) const;
+
+public:
+    GameController();
+    void start();
 };
 
 #endif

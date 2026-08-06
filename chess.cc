@@ -1,266 +1,419 @@
 #include "Chess.h"
+#include <cctype>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
-Square::Square() : piece(EMPTY), color(NONE), x(0), y(0) {}
+// --- Piece Implementations ---
 
-void Square::setSpace(Square* space) {
-    color = space->getColor();
-    piece = space->getPiece();
+bool Pawn::isValidMove(Position src, Position dest, const Board& board) const {
+    int dir = (color == Color::WHITE) ? 1 : -1;
+    int startRow = (color == Color::WHITE) ? 1 : 6;
+
+    // Standard push
+    if (src.col == dest.col && dest.row == src.row + dir && !board.getPiece(dest)) {
+        return true;
+    }
+    // Double step
+    if (src.col == dest.col && src.row == startRow && dest.row == src.row + 2 * dir) {
+        Position intermediate{src.row + dir, src.col};
+        if (!board.getPiece(intermediate) && !board.getPiece(dest)) return true;
+    }
+    // Diagonal Capture
+    if (std::abs(dest.col - src.col) == 1 && dest.row == src.row + dir) {
+        Piece* target = board.getPiece(dest);
+        if (target && target->getColor() != color) return true;
+    }
+    return false;
 }
 
-void Square::setEmpty() {
-    color = NONE;
-    piece = EMPTY;
+bool Knight::isValidMove(Position src, Position dest, const Board& board) const {
+    int dRow = std::abs(dest.row - src.row);
+    int dCol = std::abs(dest.col - src.col);
+    return (dRow == 2 && dCol == 1) || (dRow == 1 && dCol == 2);
 }
 
-PieceType Square::getPiece() const {
-    return piece;
+bool Bishop::isValidMove(Position src, Position dest, const Board& board) const {
+    if (std::abs(dest.row - src.row) != std::abs(dest.col - src.col)) return false;
+
+    int rDir = (dest.row > src.row) ? 1 : -1;
+    int cDir = (dest.col > src.col) ? 1 : -1;
+
+    int r = src.row + rDir;
+    int c = src.col + cDir;
+    while (r != dest.row) {
+        if (board.getPiece({r, c})) return false;
+        r += rDir;
+        c += cDir;
+    }
+    return true;
 }
 
-Color Square::getColor() const {
-    return color;
+bool Rook::isValidMove(Position src, Position dest, const Board& board) const {
+    if (src.row != dest.row && src.col != dest.col) return false;
+
+    int rDir = (dest.row == src.row) ? 0 : (dest.row > src.row ? 1 : -1);
+    int cDir = (dest.col == src.col) ? 0 : (dest.col > src.col ? 1 : -1);
+
+    int r = src.row + rDir;
+    int c = src.col + cDir;
+    while (r != dest.row || c != dest.col) {
+        if (board.getPiece({r, c})) return false;
+        r += rDir;
+        c += cDir;
+    }
+    return true;
 }
 
-void Square::setPieceAndColor(PieceType p, Color c) {
-    piece = p;
-    color = c;
+bool Queen::isValidMove(Position src, Position dest, const Board& board) const {
+    Bishop b(color);
+    Rook r(color);
+    return b.isValidMove(src, dest, board) || r.isValidMove(src, dest, board);
 }
 
-Board::Board() : turn(WHITE) {}
-
-Square* Board::getSquare(int x, int y) {
-    return &square[x][y];
+bool King::isValidMove(Position src, Position dest, const Board& board) const {
+    int dRow = std::abs(dest.row - src.row);
+    int dCol = std::abs(dest.col - src.col);
+    return (dRow <= 1 && dCol <= 1) && (dRow + dCol > 0);
 }
 
-void Board::printBoard() const {
-    std::cout << "\n    a  b  c  d  e  f  g  h\n";
-    std::cout << "  +------------------------+\n";
-    for (int i = 7; i >= 0; i--) {
-        std::cout << i + 1 << " |";
-        for (int j = 0; j < 8; j++) {
-            PieceType p = square[j][i].getPiece();
-            Color c = square[j][i].getColor();
+// --- Board Implementations ---
 
-            switch (p) {
-                case KING:   std::cout << (c == WHITE ? " K " : " k "); break;
-                case QUEEN:  std::cout << (c == WHITE ? " Q " : " q "); break;
-                case BISHOP: std::cout << (c == WHITE ? " B " : " b "); break;
-                case KNIGHT: std::cout << (c == WHITE ? " N " : " n "); break;
-                case ROOK:   std::cout << (c == WHITE ? " R " : " r "); break;
-                case PAWN:   std::cout << (c == WHITE ? " P " : " p "); break;
-                case EMPTY:  std::cout << " . "; break;
-                default:     std::cout << " ? "; break;
+Board::Board() {
+    reset();
+}
+
+Piece* Board::getPiece(Position pos) const {
+    if (!pos.isValid()) return nullptr;
+    return grid[pos.row][pos.col].get();
+}
+
+void Board::setPiece(Position pos, std::unique_ptr<Piece> piece) {
+    if (pos.isValid()) {
+        grid[pos.row][pos.col] = std::move(piece);
+    }
+}
+
+void Board::reset() {
+    for (int r = 0; r < 8; ++r) {
+        for (int c = 0; c < 8; ++c) {
+            grid[r][c].reset();
+        }
+    }
+
+    // Modern polymorphic assignment
+    grid[0][0] = std::make_unique<Rook>(Color::WHITE);
+    grid[0][1] = std::make_unique<Knight>(Color::WHITE);
+    grid[0][2] = std::make_unique<Bishop>(Color::WHITE);
+    grid[0][3] = std::make_unique<Queen>(Color::WHITE);
+    grid[0][4] = std::make_unique<King>(Color::WHITE);
+    grid[0][5] = std::make_unique<Bishop>(Color::WHITE);
+    grid[0][6] = std::make_unique<Knight>(Color::WHITE);
+    grid[0][7] = std::make_unique<Rook>(Color::WHITE);
+
+    grid[7][0] = std::make_unique<Rook>(Color::BLACK);
+    grid[7][1] = std::make_unique<Knight>(Color::BLACK);
+    grid[7][2] = std::make_unique<Bishop>(Color::BLACK);
+    grid[7][3] = std::make_unique<Queen>(Color::BLACK);
+    grid[7][4] = std::make_unique<King>(Color::BLACK);
+    grid[7][5] = std::make_unique<Bishop>(Color::BLACK);
+    grid[7][6] = std::make_unique<Knight>(Color::BLACK);
+    grid[7][7] = std::make_unique<Rook>(Color::BLACK);
+
+    for (int c = 0; c < 8; ++c) {
+        grid[1][c] = std::make_unique<Pawn>(Color::WHITE);
+        grid[6][c] = std::make_unique<Pawn>(Color::BLACK);
+    }
+
+    // Reset special move state
+    enPassantTarget.reset();
+    enPassantCapturedPawnPos.reset();
+    whiteKingMoved = blackKingMoved = false;
+    whiteRookAMoved = whiteRookHMoved = false;
+    blackRookAMoved = blackRookHMoved = false;
+}
+
+Position Board::findKing(Color color) const {
+    for (int r = 0; r < 8; ++r) {
+        for (int c = 0; c < 8; ++c) {
+            Piece* p = grid[r][c].get();
+            if (p && p->getColor() == color && dynamic_cast<King*>(p)) {
+                return Position{r, c};
             }
         }
-        std::cout << "| " << i + 1 << "\n";
+    }
+    return Position{-1, -1};
+}
+
+bool Board::isSquareUnderAttack(Position pos, Color attackerColor) const {
+    for (int r = 0; r < 8; ++r) {
+        for (int c = 0; c < 8; ++c) {
+            Piece* p = grid[r][c].get();
+            if (p && p->getColor() == attackerColor) {
+                if (p->isValidMove({r, c}, pos, *this)) return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool Board::isInCheck(Color color) const {
+    Position kingPos = findKing(color);
+    if (!kingPos.isValid()) return false;
+    Color attackerColor = (color == Color::WHITE) ? Color::BLACK : Color::WHITE;
+    return isSquareUnderAttack(kingPos, attackerColor);
+}
+
+bool Board::movePiece(Position src, Position dest) {
+    Piece* sourcePiece = getPiece(src);
+    if (!sourcePiece) return false;
+
+    Color movingColor = sourcePiece->getColor();
+    Piece* targetPiece = getPiece(dest);
+    if (targetPiece && targetPiece->getColor() == movingColor) return false;
+
+    bool isPawn = dynamic_cast<Pawn*>(sourcePiece) != nullptr;
+    bool isKing = dynamic_cast<King*>(sourcePiece) != nullptr;
+    bool isRook = dynamic_cast<Rook*>(sourcePiece) != nullptr;
+
+    // Handle special pawn diagonal empty capture (en-passant) and castling later
+    if (!(isKing && std::abs(dest.col - src.col) == 2)) {
+        if (isPawn) {
+            // Allow en-passant target landing even if dest is empty
+            if (src.col != dest.col && !getPiece(dest)) {
+                if (!(enPassantTarget && dest == *enPassantTarget)) return false;
+            } else {
+                if (!sourcePiece->isValidMove(src, dest, *this)) return false;
+            }
+        } else {
+            if (!sourcePiece->isValidMove(src, dest, *this)) return false;
+        }
+    }
+
+    // Save state for rollback
+    std::unique_ptr<Piece> moving = std::move(grid[src.row][src.col]);
+    std::unique_ptr<Piece> captured;
+    std::optional<Position> enPassantCapturedPosLocal;
+    bool performedEnPassant = false;
+    bool performedCastling = false;
+    Position castlingRookSrc{0,0}, castlingRookDest{0,0};
+
+    // En-passant capture
+    if (isPawn && enPassantTarget && dest == *enPassantTarget && !getPiece(dest)) {
+        performedEnPassant = true;
+        if (enPassantCapturedPawnPos) {
+            enPassantCapturedPosLocal = *enPassantCapturedPawnPos;
+            captured = std::move(grid[enPassantCapturedPosLocal->row][enPassantCapturedPosLocal->col]);
+            grid[enPassantCapturedPosLocal->row][enPassantCapturedPosLocal->col].reset();
+        }
+        grid[dest.row][dest.col] = std::move(moving);
+    }
+    // Castling
+    else if (isKing && std::abs(dest.col - src.col) == 2) {
+        int dir = (dest.col - src.col) > 0 ? 1 : -1;
+        // Determine rook positions
+        if (movingColor == Color::WHITE) {
+            if (whiteKingMoved) return false;
+            if (dir == 1) { // king side
+                if (whiteRookHMoved) return false;
+                castlingRookSrc = Position{0,7};
+                castlingRookDest = Position{0,5};
+            } else {
+                if (whiteRookAMoved) return false;
+                castlingRookSrc = Position{0,0};
+                castlingRookDest = Position{0,3};
+            }
+        } else {
+            if (blackKingMoved) return false;
+            if (dir == 1) {
+                if (blackRookHMoved) return false;
+                castlingRookSrc = Position{7,7};
+                castlingRookDest = Position{7,5};
+            } else {
+                if (blackRookAMoved) return false;
+                castlingRookSrc = Position{7,0};
+                castlingRookDest = Position{7,3};
+            }
+        }
+        // Path must be clear (excluding king src and rook src)
+        int c = src.col + dir;
+        while (c != castlingRookSrc.col) {
+            if (grid[src.row][c]) return false;
+            c += dir;
+        }
+        // King cannot be in check or pass through attacked squares
+        if (isInCheck(movingColor)) return false;
+        Position pass1{src.row, src.col + dir};
+        Position pass2{src.row, src.col + 2*dir};
+        Color attacker = (movingColor == Color::WHITE) ? Color::BLACK : Color::WHITE;
+        if (isSquareUnderAttack(pass1, attacker)) return false;
+        if (isSquareUnderAttack(pass2, attacker)) return false;
+
+        // perform castling: move king and rook
+        captured = std::move(grid[dest.row][dest.col]);
+        grid[dest.row][dest.col] = std::move(moving);
+        std::unique_ptr<Piece> rook = std::move(grid[castlingRookSrc.row][castlingRookSrc.col]);
+        grid[castlingRookDest.row][castlingRookDest.col] = std::move(rook);
+        performedCastling = true;
+    }
+    // Normal move / capture
+    else {
+        captured = std::move(grid[dest.row][dest.col]);
+        grid[dest.row][dest.col] = std::move(moving);
+    }
+
+    // Check if move leaves own king in check
+    if (isInCheck(movingColor)) {
+        // rollback
+        // restore moved piece
+        if (grid[dest.row][dest.col]) {
+            grid[src.row][src.col] = std::move(grid[dest.row][dest.col]);
+        } else {
+            grid[src.row][src.col] = std::move(moving);
+        }
+        // restore captured piece
+        if (performedEnPassant && enPassantCapturedPosLocal) {
+            grid[enPassantCapturedPosLocal->row][enPassantCapturedPosLocal->col] = std::move(captured);
+            grid[dest.row][dest.col].reset();
+        } else if (performedCastling) {
+            // move rook back
+            grid[castlingRookSrc.row][castlingRookSrc.col] = std::move(grid[castlingRookDest.row][castlingRookDest.col]);
+            grid[dest.row][dest.col] = std::move(captured);
+        } else {
+            grid[dest.row][dest.col] = std::move(captured);
+        }
+        return false;
+    }
+
+    // Move committed: handle en-passant state, promotion, and moved flags
+    if (isPawn) {
+        int dir = (movingColor == Color::WHITE) ? 1 : -1;
+        if (std::abs(dest.row - src.row) == 2) {
+            enPassantTarget = Position{ (src.row + dest.row) / 2, dest.col };
+            enPassantCapturedPawnPos = Position{ dest.row, dest.col };
+        } else {
+            enPassantTarget.reset();
+            enPassantCapturedPawnPos.reset();
+        }
+        // Promotion
+        if ((movingColor == Color::WHITE && dest.row == 7) || (movingColor == Color::BLACK && dest.row == 0)) {
+            grid[dest.row][dest.col] = std::make_unique<Queen>(movingColor);
+        }
+    } else {
+        enPassantTarget.reset();
+        enPassantCapturedPawnPos.reset();
+    }
+
+    // Update castling/rook/king moved flags
+    if (isKing) {
+        if (movingColor == Color::WHITE) whiteKingMoved = true; else blackKingMoved = true;
+    }
+    if (isRook) {
+        if (movingColor == Color::WHITE) {
+            if (src.row == 0 && src.col == 0) whiteRookAMoved = true;
+            if (src.row == 0 && src.col == 7) whiteRookHMoved = true;
+        } else {
+            if (src.row == 7 && src.col == 0) blackRookAMoved = true;
+            if (src.row == 7 && src.col == 7) blackRookHMoved = true;
+        }
+    }
+
+    return true;
+}
+
+void Board::display() const {
+    // Detect Unicode support (Windows requires code page 65001)
+    auto supportsUnicode = []() {
+#ifdef _WIN32
+        unsigned int cp = GetConsoleOutputCP();
+        return cp == 65001;
+#else
+        return true;
+#endif
+    }();
+
+    std::cout << "\n    a  b  c  d  e  f  g  h\n";
+    std::cout << "  +------------------------+\n";
+    for (int r = 7; r >= 0; --r) {
+        std::cout << r + 1 << " |";
+        for (int c = 0; c < 8; ++c) {
+            Piece* p = grid[r][c].get();
+            if (p) {
+                if (supportsUnicode) {
+                    std::cout << " " << p->getSymbol() << " ";
+                } else {
+                    // ASCII fallback
+                    char ch = '?';
+                    if (dynamic_cast<const King*>(p)) ch = (p->getColor() == Color::WHITE ? 'K' : 'k');
+                    else if (dynamic_cast<const Queen*>(p)) ch = (p->getColor() == Color::WHITE ? 'Q' : 'q');
+                    else if (dynamic_cast<const Bishop*>(p)) ch = (p->getColor() == Color::WHITE ? 'B' : 'b');
+                    else if (dynamic_cast<const Knight*>(p)) ch = (p->getColor() == Color::WHITE ? 'N' : 'n');
+                    else if (dynamic_cast<const Rook*>(p)) ch = (p->getColor() == Color::WHITE ? 'R' : 'r');
+                    else if (dynamic_cast<const Pawn*>(p)) ch = (p->getColor() == Color::WHITE ? 'P' : 'p');
+                    std::cout << " " << ch << " ";
+                }
+            } else {
+                std::cout << " . ";
+            }
+        }
+        std::cout << "| " << r + 1 << "\n";
     }
     std::cout << "  +------------------------+\n";
     std::cout << "    a  b  c  d  e  f  g  h\n\n";
 }
 
-void Board::setBoard() {
-    turn = WHITE;
-    
-    // Set pieces for White
-    square[0][0].setPieceAndColor(ROOK, WHITE);
-    square[1][0].setPieceAndColor(KNIGHT, WHITE);
-    square[2][0].setPieceAndColor(BISHOP, WHITE);
-    square[3][0].setPieceAndColor(QUEEN, WHITE);
-    square[4][0].setPieceAndColor(KING, WHITE);
-    square[5][0].setPieceAndColor(BISHOP, WHITE);
-    square[6][0].setPieceAndColor(KNIGHT, WHITE);
-    square[7][0].setPieceAndColor(ROOK, WHITE);
+// --- Controller Implementation ---
 
-    // Set pieces for Black
-    square[0][7].setPieceAndColor(ROOK, BLACK);
-    square[1][7].setPieceAndColor(KNIGHT, BLACK);
-    square[2][7].setPieceAndColor(BISHOP, BLACK);
-    square[3][7].setPieceAndColor(QUEEN, BLACK);
-    square[4][7].setPieceAndColor(KING, BLACK);
-    square[5][7].setPieceAndColor(BISHOP, BLACK);
-    square[6][7].setPieceAndColor(KNIGHT, BLACK);
-    square[7][7].setPieceAndColor(ROOK, BLACK);
+GameController::GameController() : turn(Color::WHITE) {}
 
-    for (int i = 0; i < 8; i++) {
-        square[i][1].setPieceAndColor(PAWN, WHITE);
-        square[i][6].setPieceAndColor(PAWN, BLACK);
-    }
+std::optional<Position> GameController::parseNotation(const std::string& str) const {
+    if (str.length() != 2) return std::nullopt;
+    char file = std::tolower(static_cast<unsigned char>(str[0]));
+    int col = file - 'a';
+    int row = str[1] - '1';
+    Position pos{row, col};
+    if (pos.isValid()) return pos;
+    return std::nullopt;
+}
 
-    for (int y = 2; y < 6; y++) {
-        for (int x = 0; x < 8; x++) {
-            square[x][y].setPieceAndColor(EMPTY, NONE);
+void GameController::start() {
+    std::string moveInput;
+    while (true) {
+        board.display();
+
+        if (board.isInCheck(turn)) {
+            std::cout << "-> CHECK!\n";
         }
-    }
 
-    for (int x = 0; x < 8; x++) {
-        for (int y = 0; y < 8; y++) {
-            square[x][y].setX(x);
-            square[x][y].setY(y);
+        std::cout << (turn == Color::WHITE ? "White" : "Black") << "'s move (e.g., e2e4 or 'quit'): ";
+        if (!(std::cin >> moveInput) || moveInput == "quit") break;
+
+        if (moveInput.length() != 4) {
+            std::cout << "Invalid notation. Format must be 'e2e4'.\n";
+            continue;
         }
-    }
-}
 
-bool Board::moveKing(Square* src, Square* dest) {
-    int dx = std::abs(dest->getX() - src->getX());
-    int dy = std::abs(dest->getY() - src->getY());
+        auto srcOpt = parseNotation(moveInput.substr(0, 2));
+        auto destOpt = parseNotation(moveInput.substr(2, 2));
 
-    if ((dx <= 1 && dy <= 1) && (dx + dy > 0)) {
-        dest->setSpace(src);
-        src->setEmpty();
-        return true;
-    }
-    return false;
-}
-
-bool Board::moveQueen(Square* src, Square* dest) {
-    return moveRook(src, dest) || moveBishop(src, dest);
-}
-
-bool Board::moveBishop(Square* src, Square* dest) {
-    int x1 = src->getX(), y1 = src->getY();
-    int x2 = dest->getX(), y2 = dest->getY();
-
-    if (std::abs(x1 - x2) != std::abs(y1 - y2)) return false;
-
-    int xDir = (x2 - x1) / std::abs(x2 - x1);
-    int yDir = (y2 - y1) / std::abs(y2 - y1);
-
-    int step = std::abs(x1 - x2);
-    for (int i = 1; i < step; i++) {
-        if (square[x1 + i * xDir][y1 + i * yDir].getColor() != NONE) {
-            return false;
+        if (!srcOpt || !destOpt) {
+            std::cout << "Coordinates out of bounds.\n";
+            continue;
         }
-    }
 
-    dest->setSpace(src);
-    src->setEmpty();
-    return true;
-}
+        Position src = *srcOpt;
+        Position dest = *destOpt;
 
-bool Board::moveKnight(Square* src, Square* dest) {
-    int dx = std::abs(dest->getX() - src->getX());
-    int dy = std::abs(dest->getY() - src->getY());
-
-    if ((dx == 2 && dy == 1) || (dx == 1 && dy == 2)) {
-        dest->setSpace(src);
-        src->setEmpty();
-        return true;
-    }
-    return false;
-}
-
-bool Board::moveRook(Square* src, Square* dest) {
-    int x1 = src->getX(), y1 = src->getY();
-    int x2 = dest->getX(), y2 = dest->getY();
-
-    if (x1 != x2 && y1 != y2) return false;
-
-    int xDir = (x2 == x1) ? 0 : (x2 - x1) / std::abs(x2 - x1);
-    int yDir = (y2 == y1) ? 0 : (y2 - y1) / std::abs(y2 - y1);
-
-    int step = std::max(std::abs(x2 - x1), std::abs(y2 - y1));
-    for (int i = 1; i < step; i++) {
-        if (square[x1 + i * xDir][y1 + i * yDir].getColor() != NONE) {
-            return false;
+        Piece* p = board.getPiece(src);
+        if (!p || p->getColor() != turn) {
+            std::cout << "Selection is empty or not your piece.\n";
+            continue;
         }
-    }
 
-    dest->setSpace(src);
-    src->setEmpty();
-    return true;
-}
-
-bool Board::movePawn(Square* src, Square* dest) {
-    int x1 = src->getX(), y1 = src->getY();
-    int x2 = dest->getX(), y2 = dest->getY();
-    int dir = (src->getColor() == WHITE) ? 1 : -1;
-
-    // Normal move forward
-    if (x1 == x2 && y2 == y1 + dir && dest->getColor() == NONE) {
-        dest->setSpace(src);
-        src->setEmpty();
-        return true;
-    }
-    // Double step from starting row
-    if (x1 == x2 && y2 == y1 + 2 * dir && dest->getColor() == NONE) {
-        int startRow = (src->getColor() == WHITE) ? 1 : 6;
-        if (y1 == startRow && square[x1][y1 + dir].getColor() == NONE) {
-            dest->setSpace(src);
-            src->setEmpty();
-            return true;
-        }
-    }
-    // Diagonal Capture
-    if (std::abs(x1 - x2) == 1 && y2 == y1 + dir && dest->getColor() != NONE && dest->getColor() != src->getColor()) {
-        dest->setSpace(src);
-        src->setEmpty();
-        return true;
-    }
-
-    return false;
-}
-
-bool Board::makeMove(int x1, int y1, int x2, int y2) {
-    if (x1 < 0 || x1 > 7 || y1 < 0 || y1 > 7 || x2 < 0 || x2 > 7 || y2 < 0 || y2 > 7) {
-        std::cout << "Error: Coordinate out of bounds.\n";
-        return false;
-    }
-
-    Square* src = getSquare(x1, y1);
-    Square* dest = getSquare(x2, y2);
-
-    if (src->getColor() == NONE || src->getColor() != turn) {
-        std::cout << "Error: That square does not contain your piece.\n";
-        return false;
-    }
-
-    if (dest->getColor() == turn) {
-        std::cout << "Error: Cannot capture your own piece.\n";
-        return false;
-    }
-
-    switch (src->getPiece()) {
-        case KING:   return moveKing(src, dest);
-        case QUEEN:  return moveQueen(src, dest);
-        case BISHOP: return moveBishop(src, dest);
-        case KNIGHT: return moveKnight(src, dest);
-        case ROOK:   return moveRook(src, dest);
-        case PAWN:   return movePawn(src, dest);
-        default:     return false;
-    }
-}
-
-bool Board::doMove() {
-    std::string moveStr;
-    bool valid = false;
-    int x1 = 0, y1 = 0, x2 = 0, y2 = 0;
-
-    while (!valid) {
-        std::cout << (turn == WHITE ? "White" : "Black") << "'s turn. Enter move (e.g., e2e4): ";
-        if (!(std::cin >> moveStr)) return false;
-
-        if (moveStr.length() == 4) {
-            x1 = moveStr[0] - 'a';
-            y1 = moveStr[1] - '1';
-            x2 = moveStr[2] - 'a';
-            y2 = moveStr[3] - '1';
-            
-            valid = makeMove(x1, y1, x2, y2);
+        if (board.movePiece(src, dest)) {
+            turn = (turn == Color::WHITE) ? Color::BLACK : Color::WHITE;
         } else {
-            std::cout << "Invalid input format. Use 4 characters like 'e2e4'.\n";
+            std::cout << "Illegal move. Try again.\n";
         }
     }
-
-    if (getSquare(x2, y2)->getPiece() == KING) {
-        printBoard();
-        std::cout << (turn == WHITE ? "WHITE WINS!" : "BLACK WINS!") << "\n";
-        return false;
-    }
-
-    turn = (turn == WHITE) ? BLACK : WHITE;
-    return true;
-}
-
-bool Board::playGame() {
-    printBoard();
-    return doMove();
 }
